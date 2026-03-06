@@ -1,0 +1,366 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Calculator, 
+  FileText, 
+  Home, 
+  TrendingUp, 
+  DollarSign, 
+  ChevronRight, 
+  Info,
+  Share2,
+  AlertTriangle,
+  CheckCircle2
+} from 'lucide-react';
+
+const App = () => {
+  // --- 系统状态 (System State) ---
+  const [activeTab, setActiveTab] = useState('mortgage');
+  const [price, setPrice] = useState(1200000);
+  const [downPayment, setDownPayment] = useState(240000);
+  const [interestRate, setInterestRate] = useState(4.85);
+  const [amortization, setAmortization] = useState(25);
+  const [frequency, setFrequency] = useState(12); // 12=Monthly, 26=Bi-weekly
+  const [buyerType, setBuyerType] = useState('local'); // local, first-time, foreign
+
+  // --- 计算结果 (Result State) ---
+  const [results, setResults] = useState({
+    monthlyPayment: 0,
+    ptt: 0,
+    foreignTax: 0,
+    closingCosts: 3850,
+    totalCash: 0,
+    stressLevel: 'Safe',
+    totalInterest: 0,
+  });
+
+  // --- 核心逻辑：加拿大抵押贷款计算 (Canadian Mortgage Calculation) ---
+  const calculateMortgage = () => {
+    const loanAmount = price - downPayment;
+    if (loanAmount <= 0) return { periodicPayment: 0, totalInterest: 0 };
+    
+    const annualRate = interestRate / 100;
+    // 加拿大法定公式 (Semi-annual compounding): r = (1 + i/2)^(2/p) - 1
+    const r = Math.pow(1 + annualRate / 2, 2 / frequency) - 1;
+    const n = amortization * frequency;
+    
+    const payment = loanAmount * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+    const totalPaid = payment * n;
+    const totalInterest = totalPaid - loanAmount;
+
+    return { periodicPayment: payment, totalInterest: totalInterest };
+  };
+
+  // --- 核心逻辑：BC PTT 物业转让税 (BC 2024 Newest Rules) ---
+  const calculatePTT = (purchasePrice, type) => {
+    let tax = 0;
+    // 1. 标准阶梯税率 (Standard Tiered Rates)
+    if (purchasePrice <= 200000) {
+      tax = purchasePrice * 0.01;
+    } else if (purchasePrice <= 2000000) {
+      tax = 2000 + (purchasePrice - 200000) * 0.02;
+    } else if (purchasePrice <= 3000000) {
+      tax = 2000 + 36000 + (purchasePrice - 2000000) * 0.03;
+    } else {
+      // 300万以上部分加征2% (合计5%)
+      tax = 2000 + 36000 + 30000 + (purchasePrice - 3000000) * 0.05;
+    }
+
+    // 2. 首次购房免税 (FTHB Exemption - 2024 Apr 1st Updated)
+    if (type === 'first-time') {
+      const FULL_LIMIT = 835000;
+      const PARTIAL_LIMIT = 860000;
+      
+      if (purchasePrice <= FULL_LIMIT) {
+        tax = 0;
+      } else if (purchasePrice < PARTIAL_LIMIT) {
+        // 梯度减免逻辑 (Phase-out)
+        const factor = (PARTIAL_LIMIT - purchasePrice) / (PARTIAL_LIMIT - FULL_LIMIT);
+        tax = tax * (1 - factor);
+      }
+    }
+
+    // 3. 海外买家税 (Additional Property Transfer Tax: 20%)
+    const foreignTax = type === 'foreign' ? purchasePrice * 0.20 : 0;
+    
+    return { ptt: tax, foreignTax };
+  };
+
+  // --- 实时更新计算结果 ---
+  useEffect(() => {
+    const mortgageData = calculateMortgage();
+    const taxData = calculatePTT(price, buyerType);
+    const closing = 1500 + 500 + 350 + 1000 + 500; // 预估律师, 验屋, 评估, 保险, 杂项
+
+    let stress = 'Safe | 安全';
+    if (mortgageData.periodicPayment > 5500) stress = 'Medium | 中等';
+    if (mortgageData.periodicPayment > 8500) stress = 'Risk | 高压';
+
+    setResults({
+      monthlyPayment: mortgageData.periodicPayment,
+      ptt: taxData.ptt,
+      foreignTax: taxData.foreignTax,
+      closingCosts: closing,
+      totalCash: Number(downPayment) + taxData.ptt + taxData.foreignTax + closing,
+      stressLevel: stress,
+      totalInterest: mortgageData.totalInterest
+    });
+  }, [price, downPayment, interestRate, amortization, frequency, buyerType]);
+
+  const formatCurrency = (val) => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(val);
+
+  // --- 界面渲染 (UI Components) ---
+
+  const renderMortgage = () => (
+    <div className="space-y-4 animate-in fade-in duration-500">
+      <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100">
+        <label className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Purchase Price | 成交价格</label>
+        <div className="flex items-center mt-2">
+          <span className="text-3xl font-black text-blue-600 mr-2">$</span>
+          <input 
+            type="number" 
+            className="w-full text-3xl font-black focus:outline-none text-slate-800" 
+            value={price} 
+            onChange={(e) => setPrice(Number(e.target.value))}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100">
+          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Downpayment | 首付</label>
+          <input 
+            type="number" 
+            className="w-full mt-1 font-black text-xl focus:outline-none text-slate-700" 
+            value={downPayment} 
+            onChange={(e) => setDownPayment(Number(e.target.value))}
+          />
+        </div>
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100">
+          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Rate | 利率 %</label>
+          <input 
+            type="number" 
+            step="0.01"
+            className="w-full mt-1 font-black text-xl focus:outline-none text-slate-700" 
+            value={interestRate} 
+            onChange={(e) => setInterestRate(Number(e.target.value))}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100">
+          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Amortization | 摊销</label>
+          <select 
+            className="w-full mt-1 font-black bg-transparent text-sm text-slate-700 focus:outline-none"
+            value={amortization}
+            onChange={(e) => setAmortization(Number(e.target.value))}
+          >
+            {[15, 20, 25, 30].map(y => <option key={y} value={y}>{y} Years | 年</option>)}
+          </select>
+        </div>
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-gray-100">
+          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Frequency | 频率</label>
+          <select 
+            className="w-full mt-1 font-black bg-transparent text-sm text-slate-700 focus:outline-none"
+            value={frequency}
+            onChange={(e) => setFrequency(Number(e.target.value))}
+          >
+            <option value={12}>Monthly | 按月</option>
+            <option value={26}>Bi-weekly | 双周</option>
+            <option value={52}>Weekly | 每周</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="bg-blue-600 p-7 rounded-[2.5rem] text-white shadow-2xl relative overflow-hidden ring-1 ring-blue-400/30">
+        <div className="absolute top-0 right-0 p-4 opacity-10">
+          <TrendingUp size={120} />
+        </div>
+        <div className="flex justify-between items-center relative z-10">
+          <span className="text-sm opacity-90 font-bold italic tracking-tight">Est. Payment | 预估供款</span>
+          <span className="text-[9px] bg-white/20 px-2 py-1 rounded-full backdrop-blur-md border border-white/20 font-black uppercase tracking-tighter">CA Semi-Annual Comp.</span>
+        </div>
+        <div className="text-5xl font-black mt-3 relative z-10 tracking-tighter">{formatCurrency(results.monthlyPayment)}</div>
+        <div className="mt-8 pt-6 border-t border-white/20 flex justify-between items-end relative z-10">
+          <div>
+            <div className="text-[10px] opacity-70 uppercase font-black tracking-widest mb-1">Total Interest | 总利息</div>
+            <div className="font-black text-lg tracking-tight">{formatCurrency(results.totalInterest)}</div>
+          </div>
+          <div className="text-right">
+            <div className="text-[10px] opacity-70 uppercase font-black tracking-widest mb-1">Stress | 压力指数</div>
+            <div className={`px-3 py-1 rounded-full text-[10px] font-black uppercase inline-block shadow-lg ${
+              results.stressLevel.includes('Safe') ? 'bg-emerald-400 text-emerald-950' : 
+              results.stressLevel.includes('Medium') ? 'bg-amber-400 text-amber-950' : 'bg-rose-400 text-rose-950'
+            }`}>
+              {results.stressLevel}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderTax = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-500">
+      <div className="bg-white p-6 rounded-[2.5rem] border border-gray-100 shadow-sm">
+        <h3 className="text-[10px] font-black text-gray-400 uppercase mb-5 tracking-[0.25em]">Buyer Identity | 买家身份</h3>
+        <div className="grid grid-cols-1 gap-3">
+          {[
+            { id: 'local', en: 'Local Buyer', zh: '本地买家', desc: 'Standard BC PTT Rates | 标准转让税' },
+            { id: 'first-time', en: 'First Time Buyer', zh: '首次购房', desc: 'New 2024 Threshold ($835k) | 2024新规' },
+            { id: 'foreign', en: 'Foreign Buyer', zh: '海外买家', desc: '+20% Additional Tax | 额外加征' }
+          ].map(type => (
+            <button 
+              key={type.id}
+              onClick={() => setBuyerType(type.id)}
+              className={`p-5 rounded-3xl border-2 transition-all text-left flex justify-between items-center ${
+                buyerType === type.id ? 'border-blue-600 bg-blue-50/50 shadow-inner' : 'border-gray-50 bg-gray-50/20'
+              }`}
+            >
+              <div>
+                <div className="font-black text-sm text-slate-800">{type.en} | {type.zh}</div>
+                <div className="text-[10px] text-gray-400 mt-1 font-bold uppercase tracking-tighter">{type.desc}</div>
+              </div>
+              {buyerType === type.id && <CheckCircle2 className="text-blue-600 w-6 h-6" />}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-white p-8 rounded-[2.5rem] border border-gray-100 shadow-sm space-y-5">
+        <div className="flex justify-between text-sm items-center">
+          <span className="text-gray-500 font-bold italic border-b border-gray-100 pb-1">PTT 转让税:</span>
+          <span className="font-black text-slate-800 text-lg">{formatCurrency(results.ptt)}</span>
+        </div>
+        {results.foreignTax > 0 && (
+          <div className="flex justify-between text-sm text-rose-600 font-black items-center">
+            <span>海外买家税 (20%):</span>
+            <span className="text-lg">{formatCurrency(results.foreignTax)}</span>
+          </div>
+        )}
+        <div className="flex justify-between text-sm items-center">
+          <span className="text-gray-500 font-bold italic border-b border-gray-100 pb-1">估算杂费:</span>
+          <span className="font-black text-slate-800 text-lg">{formatCurrency(results.closingCosts)}</span>
+        </div>
+        <div className="border-t border-dashed border-gray-200 pt-6 flex justify-between items-center">
+          <span className="font-black text-slate-700 text-xs uppercase tracking-widest">Total Extra | 总额外支出:</span>
+          <span className="text-3xl font-black text-blue-600 tracking-tighter">{formatCurrency(results.ptt + results.foreignTax + results.closingCosts)}</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderSummary = () => (
+    <div className="space-y-4 animate-in zoom-in-95 duration-500">
+      <div id="deal-summary" className="bg-slate-900 p-8 rounded-[3rem] text-white shadow-2xl border border-slate-800 relative overflow-hidden">
+        <div className="absolute -top-10 -left-10 w-48 h-48 bg-blue-600/10 rounded-full blur-3xl"></div>
+        <div className="flex justify-between items-start mb-12 relative z-10">
+          <div>
+            <h2 className="text-3xl font-black tracking-tighter">成交方案摘要</h2>
+            <p className="text-blue-400 text-[10px] font-black uppercase tracking-[0.4em] mt-2 opacity-80">Deal Summary Report</p>
+          </div>
+          <div className="bg-blue-600/20 p-4 rounded-3xl border border-blue-500/30 text-blue-400 shadow-xl">
+            <FileText className="w-8 h-8" />
+          </div>
+        </div>
+
+        <div className="space-y-10 relative z-10">
+          <div className="grid grid-cols-2 gap-10 border-b border-slate-800 pb-10">
+            <div>
+              <div className="text-slate-500 text-[10px] font-black uppercase tracking-widest mb-2 italic">Price | 成交价</div>
+              <div className="text-3xl font-black tracking-tighter">{formatCurrency(price)}</div>
+            </div>
+            <div>
+              <div className="text-slate-500 text-[10px] font-black uppercase tracking-widest mb-2 italic">Loan | 贷款额</div>
+              <div className="text-3xl font-black tracking-tighter">{formatCurrency(price - downPayment)}</div>
+            </div>
+          </div>
+
+          <div className="p-8 bg-gradient-to-br from-slate-800/80 to-slate-900 rounded-[2.5rem] border border-slate-700/50 shadow-[inset_0_2px_15px_rgba(0,0,0,0.5)]">
+            <div className="text-blue-400 text-[10px] font-black uppercase mb-3 tracking-[0.2em] flex items-center gap-2 italic">
+              <DollarSign size={14} strokeWidth={3} /> Total Cash | 置业现金总需求
+            </div>
+            <div className="text-5xl font-black text-white tracking-tighter italic">{formatCurrency(results.totalCash)}</div>
+            <div className="text-[10px] text-slate-500 mt-5 font-black leading-relaxed uppercase tracking-tight">
+              包含: 首付款 ({formatCurrency(downPayment)}) + 转让税 ({formatCurrency(results.ptt + results.foreignTax)}) + 预估杂费 ({formatCurrency(results.closingCosts)})
+            </div>
+          </div>
+
+          <div className="flex justify-between items-center">
+            <div className="flex flex-col">
+              <span className="text-slate-400 font-black italic text-xs uppercase tracking-widest">Est. Periodic Payment</span>
+              <span className="text-slate-500 text-[10px] font-bold">依据最新 BC PTT 政策计算</span>
+            </div>
+            <span className="font-black text-white text-3xl tracking-tighter">{formatCurrency(results.monthlyPayment)}</span>
+          </div>
+        </div>
+
+        <button 
+          className="w-full mt-14 bg-blue-600 hover:bg-blue-500 text-white py-5 rounded-3xl font-black text-sm flex items-center justify-center gap-3 transition-all active:scale-95 shadow-2xl shadow-blue-900/50 uppercase tracking-[0.25em] ring-2 ring-blue-400/20"
+          onClick={() => {
+            const summaryText = `--- 成交方案摘要 ---\n房价: ${formatCurrency(price)}\n现金总需: ${formatCurrency(results.totalCash)}\n预估月供: ${formatCurrency(results.monthlyPayment)}\n依据: 加拿大半年复利/BC省2024最新税务政策`;
+            navigator.clipboard.writeText(summaryText);
+            alert("报告摘要已复制到剪贴板！ | Ready to Share!");
+          }}
+        >
+          <Share2 className="w-5 h-5" /> SEND TO CLIENT | 发送给客户
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="max-w-md mx-auto bg-gray-50 min-h-screen font-sans pb-40">
+      {/* 顶部标题栏 */}
+      <div className="bg-white px-8 py-10 border-b border-gray-100 sticky top-0 z-20 flex justify-between items-center shadow-sm">
+        <div className="flex flex-col">
+          <div className="flex items-center gap-2 text-blue-600">
+            <Calculator className="w-7 h-7 stroke-[3px]" />
+            <span className="font-black tracking-tighter text-3xl uppercase italic">Instant Deal</span>
+          </div>
+          <p className="text-[10px] text-gray-400 font-black uppercase tracking-[0.4em] mt-2 ml-1 opacity-70">BC Realtor Pro Navigator</p>
+        </div>
+        <div className="bg-slate-50 px-5 py-3 rounded-[1.5rem] border border-gray-100 shadow-inner">
+            <div className="text-[9px] font-black text-gray-400 uppercase leading-none mb-2 tracking-tighter italic">System Logic</div>
+            <div className="text-[11px] font-black text-emerald-600 flex items-center gap-2 italic">
+              <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse shadow-sm"></div> 2024 V3.0
+            </div>
+        </div>
+      </div>
+
+      {/* 主体内容区 */}
+      <div className="px-8 py-10">
+        {activeTab === 'mortgage' && renderMortgage()}
+        {activeTab === 'tax' && renderTax()}
+        {activeTab === 'summary' && renderSummary()}
+      </div>
+
+      {/* 底部悬浮导航栏 (Neo-Banking Style) */}
+      <div className="fixed bottom-10 left-8 right-8 bg-white/95 backdrop-blur-2xl border border-white/30 p-3.5 flex justify-around items-center max-w-md mx-auto rounded-[3rem] shadow-[0_30px_70px_-15px_rgba(0,0,0,0.2)] z-30 ring-1 ring-black/5">
+        {[
+          { id: 'mortgage', label_en: 'Loan', label_zh: '房贷', icon: Calculator },
+          { id: 'tax', label_en: 'Taxes', label_zh: '税费', icon: DollarSign },
+          { id: 'summary', label_en: 'Deal', label_zh: '摘要', icon: FileText }
+        ].map(tab => (
+          <button 
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`flex flex-col items-center py-4 px-8 rounded-[2.5rem] transition-all duration-500 ease-out ${
+                activeTab === tab.id 
+                ? 'text-white bg-blue-600 shadow-2xl shadow-blue-300 scale-105 ring-4 ring-blue-50' 
+                : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <tab.icon className={`w-6 h-6 ${activeTab === tab.id ? 'stroke-[2.8px]' : 'stroke-[2px]'}`} />
+            <div className="flex flex-col items-center mt-2 text-center">
+                <span className={`text-[8px] font-black uppercase leading-none tracking-tighter ${activeTab === tab.id ? 'text-white' : 'text-gray-300'}`}>{tab.label_en}</span>
+                <span className="text-[10px] font-black mt-1 tracking-tighter">{tab.label_zh}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default App;
